@@ -1,68 +1,59 @@
 import * as esbuild from "esbuild-wasm";
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import ReactDOM from "react-dom/client";
+import { unpkgPathPlugin } from "./plugins/unpkg-path-plugin";
+import { fetchPlugin } from "./plugins/fetch-plugins";
 
 const el = document.getElementById("root");
-if (!el) {
-  throw new Error("Root element not found. Make sure <div id='root'></div> exists in index.html");
-}
-const root = ReactDOM.createRoot(el);
 
-const App: React.FC = () => {
-  const initialized = useRef(false);
+const root = ReactDOM.createRoot(el!);
+
+const App = () => {
+  const ref = useRef<any>();
   const [input, setInput] = useState("");
   const [code, setCode] = useState("");
-  const [ready, setReady] = useState(false);
 
-  // Initialize esbuild once
+  const startService = async () => {
+    ref.current = await esbuild.startService({
+      worker: true,
+      wasmURL: "/esbuild.wasm",
+    });
+  };
   useEffect(() => {
-    (async () => {
-      if (initialized.current) return;
-      await (esbuild as any).initialize({
-        worker: true,
-        wasmURL: "/esbuild.wasm", // make sure this file is in your public/ folder
-      });
-      initialized.current = true;
-      setReady(true); // ✅ mark as ready
-    })();
+    startService();
   }, []);
 
   const onClick = async () => {
-    if (!initialized.current) return;
+    if (!ref.current) {
+      return;
+    }
 
-    const result = await esbuild.transform(input, {
-      loader: "jsx",
-      target: "es2015",
+    const result = await ref.current.build({
+      entryPoints: ["index.js"],
+      bundle: true,
+      write: false,
+      plugins: [unpkgPathPlugin(), fetchPlugin(input)],
+      define: {
+        "process.env.NODE_ENV": '"production"',
+        global: "window",
+      },
     });
 
-    setCode(result.code); // save output code
+    // console.log(result);
+
+    setCode(result.outputFiles[0].text);
   };
 
   return (
-    <div style={{ padding: "1rem" }}>
-      <h2>Type JSX Below:</h2>
+    <div>
       <textarea
         value={input}
         onChange={(e) => setInput(e.target.value)}
-        cols={40}
-        rows={10}
-        style={{ display: "block", marginBottom: "1rem" }}
-      />
-      <button onClick={onClick} disabled={!ready}>
-        {ready ? "Submit" : "Loading..."}
-      </button>
-
-      <h3>Output:</h3>
-      <pre
-        style={{
-          background: "#f4f4f4",
-          padding: "1rem",
-          borderRadius: "8px",
-          whiteSpace: "pre-wrap",
-        }}
-      >
-        {code}
-      </pre>
+      ></textarea>
+      <div>
+        <button onClick={onClick}>Submit</button>
+      </div>
+      <pre>{code}</pre>
     </div>
   );
 };
